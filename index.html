@@ -1599,7 +1599,42 @@ function exportAmazonCSV(){
   URL.revokeObjectURL(url);
 }
 
-// --- Main loader: fetch Orders + sheet1 + stock, aggregate, render
+// --- fetch Summary tab (daily per-SKU: Date | Sku | Qty | Gross | RTO | Refunds)
+const AMAZON_SUMMARY_TAB = "Summary";
+async function fetchAmazonSummaryValues(){
+  const range = `${encodeURIComponent(AMAZON_SUMMARY_TAB)}!A1:F`;
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${AMAZON_SHEET_ID}/values/${range}?key=${API_KEY}`;
+  const res = await fetch(url);
+  const json = await res.json();
+  return json.values || [];
+}
+
+// --- add up Summary rows per SKU for the chosen date range
+function aggregateAmazonSummary(vals, start, end){
+  const skuMap = new Map();
+  if((vals || []).length < 2) return [];
+  const h = vals[0].map(x => (x||"").toString().trim().toLowerCase());
+  const iDate = h.indexOf("date"), iSku = h.indexOf("sku"), iQty = h.indexOf("qty"),
+        iGross = h.indexOf("gross"), iRto = h.indexOf("rto"), iRef = h.indexOf("refunds");
+  for(let i = 1; i < vals.length; i++){
+    const row = vals[i];
+    const d = parseSheetDate(row[iDate]);
+    if(!d || d < start || d > end) continue;
+    const sku = (row[iSku] || "").toString().trim();
+    if(!sku) continue;
+    if(!skuMap.has(sku)) skuMap.set(sku, { sku, qty:0, gross:0, rto:0, refunds:0 });
+    const rec = skuMap.get(sku);
+    rec.qty     += toIntSafe(toFloatSafe(row[iQty]));
+    rec.gross   += toFloatSafe(row[iGross]);
+    rec.rto     += toIntSafe(toFloatSafe(row[iRto]));
+    rec.refunds += Math.abs(toFloatSafe(row[iRef]));
+  }
+  const rows = Array.from(skuMap.values());
+  rows.sort((a,b) => b.gross - a.gross);
+  return rows;
+}
+
+// --- Main loader: Summary tab + stock, render
 async function loadAmazonSales(){
   try{
     const startVal = document.getElementById("amzStart").value;
@@ -1608,33 +1643,18 @@ async function loadAmazonSales(){
 
     const orderStart = new Date(new Date(startVal).setHours(0,0,0,0));
     const orderEnd   = new Date(new Date(endVal).setHours(23,59,59,999));
-    // sheet1 uses Date column - use same date inputs but keep separate variables in case formats differ
-    const sheetStart = orderStart;
-    const sheetEnd = orderEnd;
 
-    // fetch in parallel
-    const [ordersVals, sheetVals, stockMap] = await Promise.all([
-      fetchAmazonOrdersValues(),
-      fetchAmazonValues(),
+    const [summaryVals, stockMap] = await Promise.all([
+      fetchAmazonSummaryValues(),
       fetchAmazonStockData()
     ]);
 
-    // aggregate
-    const rows = aggregateOrdersAndSheet1(ordersVals, sheetVals, orderStart, orderEnd, sheetStart, sheetEnd);
+    const rows = aggregateAmazonSummary(summaryVals, orderStart, orderEnd);
 
-  
-  // promo summary (Buy2 - actual 15% of item-price per promotion item)
-let promoSummary = { qty: 0, discount: 0 };
-rows.forEach(r => {
-  promoSummary.qty += (r.promoQty || 0);
-  promoSummary.discount += (r.promoDiscountSum || 0); // use computed value directly
-});
+    // promotions not tracked here (same result as before: Rs.0)
+    const promoSummary = { qty: 0, discount: 0 };
 
-
-    // render table
     const totals = renderAmazonCombined(rows, stockMap);
-
-    // render STEP badge + promo line
     renderStepAndPromo(totals, orderStart, orderEnd, promoSummary);
 
   }catch(err){
@@ -3515,7 +3535,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
 </body>
 </html>
-
 
 
 
