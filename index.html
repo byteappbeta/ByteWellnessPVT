@@ -1965,6 +1965,8 @@ const SHOPIFY_API_KEY = "AIzaSyD6yREIVE1b8hq0kiYqFoJBfsLzPiGGv4k";
 const SHOPIFY_SHEET_ID = "1JlCAQoJkF8sLm3RvQ_fGmALmLOR4bo338pZB2gQIhJk";
 const TAB_ORDERS = "Orders_API";
 const TAB_SHEET1 = "Sheet1";
+const TAB_SUMMARY = "Summary";        // per day + SKU (built by Apps Script)
+const TAB_DAILY = "Daily Totals";     // per day totals (built by Apps Script)
 
 /* --- Helpers --- */
 function parseShopifyDate(val) {
@@ -2039,146 +2041,74 @@ async function loadShopifyDashboard(){
     const tBody = document.querySelector('#shopifyTable tbody');
     tBody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:24px;">Fetching Shopify data...</td></tr>';
 
-    // fetch both tabs in parallel
-    const [ordersVals, sheet1Vals] = await Promise.all([
-      fetchTab(TAB_ORDERS),
-      fetchTab(TAB_SHEET1)
+    // small pre-built tabs (filled by the Apps Script in the Shopify sheet)
+    const [sumVals, dayVals] = await Promise.all([
+      fetchTab(TAB_SUMMARY),
+      fetchTab(TAB_DAILY)
     ]);
 
-    if (!ordersVals.length || !sheet1Vals.length) {
+    if (!sumVals.length || !dayVals.length) {
       tBody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:24px;">No data or invalid sheet access.</td></tr>';
       return;
     }
 
-    // headers (normalized)
-    const hdrO = ordersVals[0].map(h => (h||'').toString().toLowerCase().trim());
-    const hdrS = sheet1Vals[0].map(h => (h||'').toString().toLowerCase().trim());
+    const hSum = sumVals[0].map(h => (h||'').toString().toLowerCase().trim());
+    const hDay = dayVals[0].map(h => (h||'').toString().toLowerCase().trim());
+    const iS = { date: hSum.indexOf('date'), sku: hSum.indexOf('sku'), qty: hSum.indexOf('qty'),
+                 gross: hSum.indexOf('gross'), rto: hSum.indexOf('rto units') };
+    const iD = { date: hDay.indexOf('date'), orders: hDay.indexOf('orders'), rto: hDay.indexOf('rto'),
+                 del: hDay.indexOf('delivered'), p2: hDay.indexOf('pack of 2'), p3: hDay.indexOf('pack of 3'),
+                 ship: hDay.indexOf('shipping'), disc: hDay.indexOf('discounts'), ref: hDay.indexOf('refunds') };
 
-    const oIdx = {
-      sku: hdrO.indexOf('sku'),
-      qty: hdrO.indexOf('qty'),
-      price: hdrO.indexOf('price (per unit)'),
-      date: hdrO.indexOf('date'),
-      order: hdrO.indexOf('order number'),
-      discApp: hdrO.indexOf('discount application'),
-      ship: hdrO.indexOf('shipping charges'),
-      disc: hdrO.indexOf('discounts')
-    };
-
-    const sIdx = {
-      sku: hdrS.indexOf('master sku'),
-      qty: hdrS.indexOf('product quantity'),
-      rto: hdrS.indexOf('rto initiated date'),
-      del: hdrS.indexOf('order delivered date'),
-      order: hdrS.indexOf('order id'),
-      total: hdrS.indexOf('order total')
-    };
-
-    // aggregator containers
-    const skuMap = new Map();         // sku -> {sku, qty, gross}
-    const rtoUnits = new Map();       // masterSku -> units
-
-    const orderNumsSet = new Set();   // unique order numbers from Orders_API
-    const shippingMap = new Map();    // orderNumber -> shipping (first)
-    const discountMap = new Map();    // orderNumber -> discount (first)
-
-    const rtoOrderSet = new Set();    // unique order ids in RTO (Sheet1)
-    const refundOrderMap = new Map(); // orderId -> orderTotal (first)
-    const deliveredSet = new Set();   // unique delivered order ids
-
-    let pack2 = 0, pack3 = 0;
-
-    // Process Orders_API rows (by Date column)
-    for (let i = 1; i < ordersVals.length; i++) {
-      const row = ordersVals[i];
-      const dateVal = row[oIdx.date];
-      const parsed = parseShopifyDate(dateVal);
-      if (!parsed || parsed < s || parsed > e) continue;
-
-      const sku = (row[oIdx.sku] || '').toString().trim();
-      const qty = toNum(row[oIdx.qty]);
-      const price = toNum(row[oIdx.price]);
-      const orderNum = (row[oIdx.order] || '').toString().trim();
-      const discApp = (row[oIdx.discApp] || '').toString().trim();
-      const ship = toNum(row[oIdx.ship]);
-      const disc = toNum(row[oIdx.disc]);
-
+    // per-SKU rows for the date range
+    const skuMap = new Map(); // sku -> {sku, qty, gross, rto}
+    for (let i = 1; i < sumVals.length; i++) {
+      const row = sumVals[i];
+      const d = parseShopifyDate(row[iS.date]);
+      if (!d || d < s || d > e) continue;
+      const sku = (row[iS.sku] || '').toString().trim();
       if (!sku) continue;
-
-      // aggregate per-SKU (gross = per-row qty * per-row price then summed)
-      if (!skuMap.has(sku)) skuMap.set(sku, { sku, qty: 0, gross: 0 });
+      if (!skuMap.has(sku)) skuMap.set(sku, { sku, qty: 0, gross: 0, rto: 0 });
       const rec = skuMap.get(sku);
-      rec.qty += qty;
-      rec.gross += qty * price;
-
-      // pack counts (per-row)
-      if (discApp === 'Pack of 2') pack2++;
-      if (discApp === 'Pack of 3') pack3++;
-
-      // track shipping/discount once per unique order number
-      if (orderNum) {
-        if (!shippingMap.has(orderNum)) shippingMap.set(orderNum, ship);
-        if (!discountMap.has(orderNum)) discountMap.set(orderNum, disc);
-        orderNumsSet.add(orderNum);
-      }
+      rec.qty += toNum(row[iS.qty]);
+      rec.gross += toNum(row[iS.gross]);
+      rec.rto += toNum(row[iS.rto]);
     }
 
-    // Process Sheet1 rows for RTO / Refunds / Delivered
-    for (let i = 1; i < sheet1Vals.length; i++) {
-      const row = sheet1Vals[i];
-      const rtoDateVal = row[sIdx.rto];
-      const delDateVal = row[sIdx.del];
-      const rtoDate = parseShopifyDate(rtoDateVal);
-      const delDate = parseShopifyDate(delDateVal);
-      const masterSku = (row[sIdx.sku] || '').toString().trim();
-      const prodQty = toNum(row[sIdx.qty]);
-      const orderId = (row[sIdx.order] || '').toString().trim();
-      const orderTotal = toNum(row[sIdx.total]);
-
-      // RTO initiated date range
-      if (rtoDate && rtoDate >= s && rtoDate <= e) {
-        if (masterSku) rtoUnits.set(masterSku, (rtoUnits.get(masterSku) || 0) + prodQty);
-        if (orderId) {
-          rtoOrderSet.add(orderId);
-          if (!refundOrderMap.has(orderId) && orderTotal) refundOrderMap.set(orderId, orderTotal);
-        }
-      }
-
-      // Delivered date range
-      if (delDate && delDate >= s && delDate <= e && orderId) {
-        deliveredSet.add(orderId);
-      }
+    // daily totals for the date range
+    let totalOrders = 0, rtoCount = 0, deliveredCount = 0, pack2 = 0, pack3 = 0;
+    let shippingSum = 0, discountSum = 0, refundSum = 0;
+    for (let i = 1; i < dayVals.length; i++) {
+      const row = dayVals[i];
+      const d = parseShopifyDate(row[iD.date]);
+      if (!d || d < s || d > e) continue;
+      totalOrders += toNum(row[iD.orders]);
+      rtoCount += toNum(row[iD.rto]);
+      deliveredCount += toNum(row[iD.del]);
+      pack2 += toNum(row[iD.p2]);
+      pack3 += toNum(row[iD.p3]);
+      shippingSum += toNum(row[iD.ship]);
+      discountSum += toNum(row[iD.disc]);
+      refundSum += toNum(row[iD.ref]);
     }
 
-    // Build left table rows (union of SKUs from Orders_API and Master SKUs from Sheet1 RTO)
-const allKeys = [...new Set([...skuMap.keys(), ...rtoUnits.keys()])];
+    const rowsArr = Array.from(skuMap.values());
+    // 🔽 SORT BY QTY DESCENDING
+    rowsArr.sort((a, b) => b.qty - a.qty);
 
-// build sortable rows
-const rowsArr = allKeys.map(k => ({
-  sku: k,
-  qty: skuMap.get(k)?.qty || 0,
-  gross: skuMap.get(k)?.gross || 0,
-  rto: rtoUnits.get(k) || 0
-}));
-
-// 🔽 SORT BY QTY DESCENDING
-rowsArr.sort((a, b) => b.qty - a.qty);
-
-let totalQty = 0, totalGross = 0, totalRto = 0;
-let rowsHTML = '';
-
-rowsArr.forEach(r => {
-  rowsHTML += `<tr>
-    <td style="text-align:center;">${r.sku}</td>
-    <td style="text-align:center;">${fmtINR(r.qty)}</td>
-    <td style="text-align:center;">${fmtINR(r.gross)}</td>
-    <td style="text-align:center;">${fmtINR(r.rto)}</td>
-  </tr>`;
-  totalQty += r.qty;
-  totalGross += r.gross;
-  totalRto += r.rto;
-});
-
+    let totalQty = 0, totalGross = 0, totalRto = 0;
+    let rowsHTML = '';
+    rowsArr.forEach(r => {
+      rowsHTML += `<tr>
+        <td style="text-align:center;">${r.sku}</td>
+        <td style="text-align:center;">${fmtINR(r.qty)}</td>
+        <td style="text-align:center;">${fmtINR(r.gross)}</td>
+        <td style="text-align:center;">${fmtINR(r.rto)}</td>
+      </tr>`;
+      totalQty += r.qty;
+      totalGross += r.gross;
+      totalRto += r.rto;
+    });
 
     tBody.innerHTML = rowsHTML || '<tr><td colspan="4" style="text-align:center;padding:24px;">No data.</td></tr>';
     document.querySelector('#shopifyTable tfoot').innerHTML = `<tr>
@@ -2188,18 +2118,9 @@ rowsArr.forEach(r => {
       <td style="text-align:center;"><b>${fmtINR(totalRto)}</b></td>
     </tr>`;
 
-    // compute unique-order totals properly
-    const shippingSum = Array.from(shippingMap.values()).reduce((a,b)=>a+b,0);
-    const discountSum = Array.from(discountMap.values()).reduce((a,b)=>a+b,0);
-    const refundSum = Array.from(refundOrderMap.values()).reduce((a,b)=>a+b,0);
-
-    const totalOrders = orderNumsSet.size;
-    const rtoCount = rtoOrderSet.size;
-    const deliveredCount = deliveredSet.size;
     const totalSales = totalGross + shippingSum - discountSum;
     const netSales = totalSales - refundSum;
 
-    // render summary table (with info icons)
     const summaryRows = [
       ['Total Orders', totalOrders],
       ['RTO', rtoCount],
@@ -2748,9 +2669,10 @@ loadFreight()
 
 async function loadFreight(){
 
+// "Freight Summary" tab (Date | Courier | Orders | Freight), filled by the Apps Script in the Shopify sheet
 const sheetId = "1JlCAQoJkF8sLm3RvQ_fGmALmLOR4bo338pZB2gQIhJk"
-
-const url = `https://opensheet.elk.sh/${sheetId}/Sheet1`
+const range = encodeURIComponent("Freight Summary") + "!A1:D"
+const url = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${range}?key=${API_KEY}`
 
 const from = document.getElementById("freightFrom").value
 const to = document.getElementById("freightTo").value
@@ -2761,96 +2683,46 @@ const toDate = new Date(to)
 fromDate.setHours(0,0,0,0)
 toDate.setHours(23,59,59,999)
 
-
-
 const res = await fetch(url)
-const data = await res.json()
+const json = await res.json()
+const vals = json.values || []
 
+const h = (vals[0] || []).map(x => (x || "").toString().trim().toLowerCase())
+const iDate = h.indexOf("date"), iCourier = h.indexOf("courier"), iOrders = h.indexOf("orders"), iFreight = h.indexOf("freight")
 
-
-const orders = {}
 const courierMap = {}
 
+for (let i = 1; i < vals.length; i++) {
+const row = vals[i]
+const dateStr = (row[iDate] || "").toString().trim()
+const courier = (row[iCourier] || "").toString().trim()
+if (!dateStr || !courier) continue
 
-
-data.forEach(row => {
-
-const order = row["Order ID"]
-const courier = row["Courier Company"]
-const cod = Number(row["COD Charges"]) || 0
-const freightVal = Number(row["Freight Total Amount"]) || 0
-const rto = row["RTO Initiated Date"]
-const dateStr = row["Shiprocket Created At"]
-const status = row["Status"]
-
-if (!order || !courier || !dateStr) return
-if (!courier.trim()) return
-
-if (status && status.trim().toUpperCase() === "CANCELED") return
-
-
-// Date format in sheet: DD/MM/YYYY
+// Date format in tab: DD/MM/YYYY
 const [day, month, year] = dateStr.split("/")
 const rowDate = new Date(year, month-1, day)
+if (!(rowDate >= fromDate && rowDate <= toDate)) continue
 
-rowDate.setHours(0,0,0,0)
-
-if (!(rowDate >= fromDate && rowDate <= toDate)) return
-
-
-// Unique order logic
-if (!orders[order]) {
-
-let freight = freightVal
-
-if (rto && rto.trim() !== '') {
-freight = freight - cod
+if(!courierMap[courier]){
+courierMap[courier] = {orders:0,freight:0}
 }
-
-orders[order] = {
-courier: courier,
-freight: freight
+courierMap[courier].orders += Number(String(row[iOrders] || "0").replace(/,/g,"")) || 0
+courierMap[courier].freight += Number(String(row[iFreight] || "0").replace(/,/g,"")) || 0
 }
-
-}
-
-})
-
-
-Object.values(orders).forEach(o=>{
-
-if(!courierMap[o.courier]){
-courierMap[o.courier] = {orders:0,freight:0}
-}
-
-courierMap[o.courier].orders++
-courierMap[o.courier].freight += o.freight
-
-})
-
-
 
 let totalOrders = 0
 let totalFreight = 0
 
 Object.values(courierMap).forEach(v=>{
-
 totalOrders += v.orders
 totalFreight += v.freight
-
 })
-
-
 
 const sorted = Object.entries(courierMap)
 .sort((a,b)=>b[1].freight - a[1].freight)
 
-
-
 const tbody = document.querySelector("#freightTable tbody")
 tbody.innerHTML = ""
-
-
 
 sorted.forEach(([courier,v])=>{
 
@@ -2872,12 +2744,8 @@ tbody.appendChild(tr)
 
 })
 
-
-
 document.getElementById("freightTotalOrders").innerText = totalOrders
 document.getElementById("freightTotalAmount").innerText = Math.round(totalFreight)
-
-
 
 const avgShipping = totalFreight / totalOrders
 document.getElementById("avgShipping").innerText = avgShipping ? avgShipping.toFixed(2) : "0.00"
@@ -3336,7 +3204,7 @@ async function fetchSalesData(channel, start, end) {
     },
     Shopify: {
       id: '1JlCAQoJkF8sLm3RvQ_fGmALmLOR4bo338pZB2gQIhJk',
-      tab: 'Orders_API',
+      tab: 'Daily Totals',   // per-day totals built by Apps Script
       dateCol: 'date'
     },
     Blinkit: {
@@ -3374,19 +3242,10 @@ async function fetchSalesData(channel, start, end) {
         const val = parseFloat((vals[i][idx] || '0').replace(/,/g, '')) || 0;
         gross += val;
       } else if (channel === 'Shopify') {
-  const orderIdx = headers.indexOf('order number');
-  const totalIdx = headers.indexOf('total price (order)');
-  const orderNo = (vals[i][orderIdx] || "").trim();
-
-  // ✅ Use a Set to ensure each order is counted only once
-  if (!window._countedShopifyOrders) window._countedShopifyOrders = new Set();
-
-  if (!window._countedShopifyOrders.has(orderNo)) {
-    const val = parseFloat((vals[i][totalIdx] || '0').replace(/,/g, '')) || 0;
-    gross += val;
-    window._countedShopifyOrders.add(orderNo);
-  }
-
+        // Daily Totals tab: Order Total is already counted once per order
+        const idx = headers.indexOf('order total');
+        const val = parseFloat((vals[i][idx] || '0').replace(/,/g, '')) || 0;
+        gross += val;
       } else if (channel === 'Blinkit') {
         const idx = headers.indexOf('sales');
         const val = parseFloat((vals[i][idx] || '0').replace(/,/g, '')) || 0;
