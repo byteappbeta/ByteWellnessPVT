@@ -3326,8 +3326,8 @@ async function fetchSalesData(channel, start, end) {
   const sheets = {
     Amazon: {
       id: '1e4Vdkw2Ms0dCxskAKbUfLk3ttqeFT_nbQDhsPtKWWhA',
-      tab: 'Orders',
-      dateCol: 'purchase-date'
+      tab: 'Summary',   // daily per-SKU summary (much smaller than Orders)
+      dateCol: 'date'
     },
     Flipkart: {
       id: '1e98eoyoGOeEiQ3hFAKBON-VH85byuXV042vzqC8Yhkw',
@@ -3365,11 +3365,10 @@ async function fetchSalesData(channel, start, end) {
 
       // ---- Parse values per channel ----
       if (channel === 'Amazon') {
-        const priceIdx = headers.indexOf('item-price');
-        const discountIdx = headers.indexOf('item-promotion-discount');
-        const price = parseFloat((vals[i][priceIdx] || '0').replace(/,/g, '')) || 0;
-        const discount = parseFloat((vals[i][discountIdx] || '0').replace(/,/g, '')) || 0;
-        gross += (price - discount);
+        // Summary tab: Date | Sku | Qty | Gross | RTO | Refunds
+        const grossIdx = headers.indexOf('gross');
+        const val = parseFloat((vals[i][grossIdx] || '0').replace(/,/g, '')) || 0;
+        gross += val;
       } else if (channel === 'Flipkart') {
         const idx = headers.indexOf('invoice amount');
         const val = parseFloat((vals[i][idx] || '0').replace(/,/g, '')) || 0;
