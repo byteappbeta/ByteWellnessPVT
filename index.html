@@ -202,7 +202,7 @@ body {
   <div class="card" onclick="showSection('analyticsSku')">SKU</div>
   <div class="card" onclick="showSection('analyticsStates')">States</div>
   <div class="card" onclick="showSection('analyticsFreight'); setFreightYesterday();">Freight</div>
-  <div class="card" onclick="showSection('analyticsCourier')">Courier</div>
+  <div class="card" onclick="showSection('analyticsCourier'); setCourierYesterday();">Courier</div>
 </div>
 
   <button class="btn" onclick="showSection('home')">Back</button>
@@ -452,11 +452,39 @@ Back to Analytics
   <!-- ANALYTICS: COURIER -->
 <div class="container hidden" id="analyticsCourier">
 
-<h2>Courier Analytics</h2>
+<h2>Courier Analytics – Shopify</h2>
 
-<p style="text-align:center;font-weight:600;margin-top:20px;">
-Data coming soon
+<div class="filters">
+Delivered From: <input type="date" id="courierFrom">
+To: <input type="date" id="courierTo">
+
+<button class="btn" onclick="loadCourierAnalytics()">Apply</button>
+<button class="btn" style="background:#0f915a;" onclick="exportCourierAnalytics()">Export</button>
+</div>
+
+<p style="text-align:center;font-size:13px;color:#555;margin-top:10px;">
+Days = Order Delivered Date − Shiprocket Created At. Filtered by delivered date.
 </p>
+
+<div class="table-scroll">
+<table id="courierTable">
+<thead>
+<tr>
+<th>Courier</th>
+<th>Delivered</th>
+<th>1 Day</th>
+<th>2 Days</th>
+<th>3 Days</th>
+<th>4 Days</th>
+<th>5 Days</th>
+<th>6 Days</th>
+<th>6+ Days</th>
+</tr>
+</thead>
+<tbody></tbody>
+<tfoot></tfoot>
+</table>
+</div>
 
 <button class="btn" onclick="showSection('analytics')">
 Back to Analytics
@@ -2752,6 +2780,97 @@ document.getElementById("avgShipping").innerText = avgShipping ? avgShipping.toF
 
 }
 
+
+
+
+///////// Courier analytics (Shopify) ///////////
+// Reads "Courier Delivery" tab: Date (delivered) | Courier | Delivered | 1 Day ... 6 Days | 6+ Days
+
+function setCourierYesterday(){
+const y = new Date()
+y.setDate(y.getDate()-1)
+const dateStr = `${y.getFullYear()}-${String(y.getMonth()+1).padStart(2,'0')}-${String(y.getDate()).padStart(2,'0')}`
+document.getElementById("courierFrom").value = dateStr
+document.getElementById("courierTo").value = dateStr
+loadCourierAnalytics()
+}
+
+async function loadCourierAnalytics(){
+
+const sheetId = "1JlCAQoJkF8sLm3RvQ_fGmALmLOR4bo338pZB2gQIhJk"
+const range = encodeURIComponent("Courier Delivery") + "!A1:J"
+const url = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${range}?key=${API_KEY}`
+
+const from = document.getElementById("courierFrom").value
+const to = document.getElementById("courierTo").value
+if (!from || !to) { alert("Select date range"); return }
+
+const fromDate = new Date(from); fromDate.setHours(0,0,0,0)
+const toDate = new Date(to); toDate.setHours(23,59,59,999)
+
+const tbody = document.querySelector("#courierTable tbody")
+const tfoot = document.querySelector("#courierTable tfoot")
+tbody.innerHTML = `<tr><td colspan="9">Loading...</td></tr>`
+tfoot.innerHTML = ""
+
+try {
+const res = await fetch(url)
+const json = await res.json()
+const vals = json.values || []
+const h = (vals[0] || []).map(x => (x || "").toString().trim().toLowerCase())
+const iDate = h.indexOf("date"), iCourier = h.indexOf("courier"), iDel = h.indexOf("delivered")
+const iB = ["1 day","2 days","3 days","4 days","5 days","6 days","6+ days"].map(k => h.indexOf(k))
+const n = v => Number(String(v || "0").replace(/,/g,"")) || 0
+
+const map = {}
+for (let i = 1; i < vals.length; i++) {
+const row = vals[i]
+const dateStr = (row[iDate] || "").toString().trim()
+const courier = (row[iCourier] || "").toString().trim()
+if (!dateStr || !courier) continue
+const [day, month, year] = dateStr.split("/")
+const rowDate = new Date(year, month-1, day)
+if (!(rowDate >= fromDate && rowDate <= toDate)) continue
+if (!map[courier]) map[courier] = [0,0,0,0,0,0,0,0]
+map[courier][0] += n(row[iDel])
+iB.forEach((idx, b) => { map[courier][1+b] += n(row[idx]) })
+}
+
+const total = [0,0,0,0,0,0,0,0]
+Object.values(map).forEach(v => v.forEach((x,i) => total[i] += x))
+
+const cell = (x, base) => `${x} (${base ? Math.round(x/base*100) : 0}%)`
+const rows = Object.entries(map).sort((a,b) => b[1][0] - a[1][0])
+
+tbody.innerHTML = rows.length ? rows.map(([c,v]) =>
+`<tr><td>${c}</td><td>${v[0]}</td>${v.slice(1).map(x => `<td>${cell(x, v[0])}</td>`).join("")}</tr>`
+).join("") : `<tr><td colspan="9">No deliveries in this date range.</td></tr>`
+
+tfoot.innerHTML = `<tr><td><b>Total</b></td><td><b>${total[0]}</b></td>${total.slice(1).map(x => `<td><b>${cell(x, total[0])}</b></td>`).join("")}</tr>`
+
+} catch (err) {
+console.error(err)
+tbody.innerHTML = `<tr><td colspan="9" style="color:red;">Error loading data.</td></tr>`
+}
+
+}
+
+function exportCourierAnalytics(){
+const table = document.getElementById("courierTable")
+let csv = ""
+table.querySelectorAll("tr").forEach(r => {
+const arr = []
+r.querySelectorAll("th,td").forEach(c => arr.push(`"${c.innerText.replace(/"/g,'""')}"`))
+csv += arr.join(",") + "\n"
+})
+const blob = new Blob([csv], {type:"text/csv"})
+const url = URL.createObjectURL(blob)
+const a = document.createElement("a")
+a.href = url
+a.download = "shopify_courier_analytics.csv"
+a.click()
+URL.revokeObjectURL(url)
+}
 
 
 
