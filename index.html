@@ -324,11 +324,11 @@ body {
   <h2>States Analytics</h2>
 
   <div class="card-grid">
-    <div class="card amazon" onclick="showSection('analyticsStatesAmazon')">
+    <div class="card amazon" onclick="showSection('analyticsStatesAmazon'); setStateDefaultDates('amzStateFrom','amzStateTo');">
       Amazon
     </div>
 
-    <div class="card shopify" onclick="showSection('analyticsStatesShopify')">
+    <div class="card shopify" onclick="showSection('analyticsStatesShopify'); setStateDefaultDates('shopStateFrom','shopStateTo');">
       Shopify
     </div>
   </div>
@@ -348,9 +348,10 @@ From: <input type="date" id="amzStateFrom">
 To: <input type="date" id="amzStateTo">
 
 <button class="btn" onclick="loadAmazonStateAnalytics()">Apply</button>
-<button class="btn" style="background:#0f915a;" onclick="exportAmazonStates()">Export</button>
+<button class="btn" style="background:#0f915a;" onclick="exportStateTable('amazonStatesTable','amazon_state_analytics.csv')">Export</button>
 </div>
 
+<div style="overflow-x:auto;">
 <table id="amazonStatesTable">
 
 <thead>
@@ -358,6 +359,9 @@ To: <input type="date" id="amzStateTo">
 <th>State</th>
 <th>Orders</th>
 <th>Share%</th>
+<th>Units</th>
+<th>Revenue</th>
+<th>Avg Order</th>
 <th>Multi Orders</th>
 <th>Multi Share%</th>
 </tr>
@@ -365,21 +369,15 @@ To: <input type="date" id="amzStateTo">
 
 <tbody>
 <tr>
-<td colspan="5">Loading...</td>
+<td colspan="8">Select dates and tap Apply</td>
 </tr>
 </tbody>
 
-<tfoot>
-<tr>
-<td><b>Total</b></td>
-<td id="amzStateTotalOrders"></td>
-<td>100%</td>
-<td id="amzStateTotalMulti"></td>
-<td>100%</td>
-</tr>
-</tfoot>
+<tfoot></tfoot>
 
 </table>
+</div>
+<p id="amzStateNote" style="text-align:center; font-size:13px; color:#666; margin-top:10px;"></p>
 
 <button class="btn" onclick="showSection('analyticsStates')">
 Back to States
@@ -387,18 +385,54 @@ Back to States
 
 </div>
 
-  <!-- ANALYTICS: STATES - SHOPIFY -->
+<!-- ANALYTICS: STATES - SHOPIFY -->
 <div class="container hidden" id="analyticsStatesShopify">
 
-  <h2>Shopify – States Analytics</h2>
+<h2>Shopify – States Analytics</h2>
 
-  <p style="text-align:center; font-weight:600; margin-top:20px;">
-    Data coming soon
-  </p>
+<div class="filters">
+From: <input type="date" id="shopStateFrom">
+To: <input type="date" id="shopStateTo">
 
-  <button class="btn" onclick="showSection('analyticsStates')">
-    Back to States
-  </button>
+<button class="btn" onclick="loadShopifyStateAnalytics()">Apply</button>
+<button class="btn" style="background:#0f915a;" onclick="exportStateTable('shopifyStatesTable','shopify_state_analytics.csv')">Export</button>
+</div>
+
+<div style="overflow-x:auto;">
+<table id="shopifyStatesTable">
+
+<thead>
+<tr>
+<th>State</th>
+<th>Orders</th>
+<th>Share%</th>
+<th>Units</th>
+<th>Revenue</th>
+<th>Avg Order</th>
+<th>Delivered</th>
+<th>RTO</th>
+<th>RTO%</th>
+<th>Freight / Order</th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+<td colspan="10">Select dates and tap Apply</td>
+</tr>
+</tbody>
+
+<tfoot></tfoot>
+
+</table>
+</div>
+<p style="text-align:center; font-size:13px; color:#666; margin-top:10px;">
+Orders, Units and Revenue by order date and billing state. Delivered and RTO by the date they happened, Freight by ship date, using the Shiprocket delivery state.
+</p>
+
+<button class="btn" onclick="showSection('analyticsStates')">
+Back to States
+</button>
 
 </div>
 
@@ -2874,294 +2908,268 @@ URL.revokeObjectURL(url)
 
 
 
-  /* ===== AMAZON STATE ANALYTICS ===== */
+  /* ===== STATE ANALYTICS (Amazon + Shopify) ===== */
 
 const AMAZON_STATE_SHEET_ID = "1e4Vdkw2Ms0dCxskAKbUfLk3ttqeFT_nbQDhsPtKWWhA";
 const AMAZON_STATE_TAB = "Orders";
+const SHOPIFY_STATE_TAB = "State Summary";   // built by the Apps Script in the Shopify sheet
 
-
-/* ---- State Normalization ---- */
-
-function normalizeState(val){
-
-if(!val) return null;
-
-const s = val.toString().trim().toUpperCase().replace(/\s/g,"");
-
-const map = {
-
-ANDHRAPRADESH:"ANDHRA PRADESH",
-AP:"ANDHRA PRADESH",
-
-ARUNACHALPRADESH:"ARUNACHAL PRADESH",
-AR:"ARUNACHAL PRADESH",
-
-ASSAM:"ASSAM",
-AS:"ASSAM",
-
-BIHAR:"BIHAR",
-BR:"BIHAR",
-
-CHHATTISGARH:"CHHATTISGARH",
-CG:"CHHATTISGARH",
-
-GOA:"GOA",
-GA:"GOA",
-
-GUJARAT:"GUJARAT",
-GJ:"GUJARAT",
-
-HARYANA:"HARYANA",
-HR:"HARYANA",
-
-HIMACHALPRADESH:"HIMACHAL PRADESH",
-HP:"HIMACHAL PRADESH",
-
-JHARKHAND:"JHARKHAND",
-JH:"JHARKHAND",
-
-KARNATAKA:"KARNATAKA",
-KA:"KARNATAKA",
-
-KERALA:"KERALA",
-KL:"KERALA",
-
-MADHYAPRADESH:"MADHYA PRADESH",
-MP:"MADHYA PRADESH",
-
-MAHARASHTRA:"MAHARASHTRA",
-MH:"MAHARASHTRA",
-
-MANIPUR:"MANIPUR",
-MN:"MANIPUR",
-
-MEGHALAYA:"MEGHALAYA",
-ML:"MEGHALAYA",
-
-MIZORAM:"MIZORAM",
-MZ:"MIZORAM",
-
-NAGALAND:"NAGALAND",
-NL:"NAGALAND",
-
-ODISHA:"ODISHA",
-OR:"ODISHA",
-OD:"ODISHA",
-
-PUNJAB:"PUNJAB",
-PB:"PUNJAB",
-
-RAJASTHAN:"RAJASTHAN",
-RJ:"RAJASTHAN",
-
-SIKKIM:"SIKKIM",
-SK:"SIKKIM",
-
-TAMILNADU:"TAMIL NADU",
-TN:"TAMIL NADU",
-
-TELANGANA:"TELANGANA",
-TG:"TELANGANA",
-
-TRIPURA:"TRIPURA",
-TR:"TRIPURA",
-
-UTTARPRADESH:"UTTAR PRADESH",
-UP:"UTTAR PRADESH",
-
-UTTARAKHAND:"UTTARAKHAND",
-UK:"UTTARAKHAND",
-UT:"UTTARAKHAND",
-
-WESTBENGAL:"WEST BENGAL",
-WB:"WEST BENGAL"
-
+/* ---- Indian state name cleanup (shared by Amazon + Shopify state analytics) ---- */
+const INDIA_STATES = ["Andhra Pradesh","Arunachal Pradesh","Assam","Bihar","Chhattisgarh","Goa","Gujarat","Haryana",
+  "Himachal Pradesh","Jharkhand","Karnataka","Kerala","Madhya Pradesh","Maharashtra","Manipur","Meghalaya","Mizoram",
+  "Nagaland","Odisha","Punjab","Rajasthan","Sikkim","Tamil Nadu","Telangana","Tripura","Uttar Pradesh","Uttarakhand",
+  "West Bengal","Andaman and Nicobar Islands","Chandigarh","Dadra and Nagar Haveli and Daman and Diu","Delhi",
+  "Jammu and Kashmir","Ladakh","Lakshadweep","Puducherry"];
+const STATE_ALIASES = {
+  AP:"Andhra Pradesh", AR:"Arunachal Pradesh", AS:"Assam", BR:"Bihar", CG:"Chhattisgarh", CT:"Chhattisgarh",
+  CHATTISGARH:"Chhattisgarh", GA:"Goa", GJ:"Gujarat", GUJRAT:"Gujarat", HR:"Haryana", HP:"Himachal Pradesh",
+  JH:"Jharkhand", KA:"Karnataka", KL:"Kerala", MP:"Madhya Pradesh", MH:"Maharashtra", MN:"Manipur", ML:"Meghalaya",
+  MZ:"Mizoram", NL:"Nagaland", OD:"Odisha", OR:"Odisha", ORISSA:"Odisha", PB:"Punjab", RJ:"Rajasthan", SK:"Sikkim",
+  TN:"Tamil Nadu", TS:"Telangana", TG:"Telangana", TL:"Telangana", TR:"Tripura", UP:"Uttar Pradesh",
+  UK:"Uttarakhand", UT:"Uttarakhand", UTTARANCHAL:"Uttarakhand", WB:"West Bengal",
+  AN:"Andaman and Nicobar Islands", ANDAMANNICOBAR:"Andaman and Nicobar Islands", CH:"Chandigarh",
+  DN:"Dadra and Nagar Haveli and Daman and Diu", DD:"Dadra and Nagar Haveli and Daman and Diu", DH:"Dadra and Nagar Haveli and Daman and Diu",
+  DADRAANDNAGARHAVELI:"Dadra and Nagar Haveli and Daman and Diu", DADRANAGARHAVELI:"Dadra and Nagar Haveli and Daman and Diu",
+  DAMANANDDIU:"Dadra and Nagar Haveli and Daman and Diu", DAMANDIU:"Dadra and Nagar Haveli and Daman and Diu",
+  DL:"Delhi", NEWDELHI:"Delhi", NCTOFDELHI:"Delhi", NCT:"Delhi", JK:"Jammu and Kashmir", JAMMUKASHMIR:"Jammu and Kashmir",
+  LA:"Ladakh", BHIAR:"Bihar", LD:"Lakshadweep", PY:"Puducherry", PONDICHERRY:"Puducherry", THANE:"Maharashtra"
 };
-
-return map[s] || null;
-
+const STATE_KEYS = (() => {
+  const m = {};
+  INDIA_STATES.forEach(n => { m[n.toUpperCase().replace(/[^A-Z]/g,"")] = n; });
+  Object.keys(STATE_ALIASES).forEach(k => { m[k] = STATE_ALIASES[k]; });
+  return m;
+})();
+function stateEditDistance(a, b){
+  const dp = Array.from({length:a.length+1}, (_,i)=>[i]);
+  for (let j=1;j<=b.length;j++) dp[0][j]=j;
+  for (let i=1;i<=a.length;i++) for (let j=1;j<=b.length;j++)
+    dp[i][j] = Math.min(dp[i-1][j]+1, dp[i][j-1]+1, dp[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+  return dp[a.length][b.length];
+}
+const STATE_CACHE = new Map();
+// Returns the proper state name, or null if the value is blank or not recognised
+function normalizeState(val){
+  if (val === null || val === undefined) return null;
+  const raw = String(val);
+  if (STATE_CACHE.has(raw)) return STATE_CACHE.get(raw);
+  const s = raw.toUpperCase().replace(/&/g,"AND").replace(/[^A-Z]/g,"");
+  let out = null;
+  if (s) {
+    out = STATE_KEYS[s] || null;
+    if (!out && s.length >= 5) {
+      // "Kerala, Ernakulam" → Kerala
+      const full = Object.keys(STATE_KEYS).filter(k => k.length >= 4 && s.startsWith(k)).sort((a,b)=>b.length-a.length);
+      if (full.length) out = STATE_KEYS[full[0]];
+    }
+    if (!out && s.length >= 5) {
+      // small typos: "Mahrashtra", "Telengana", "Tamil adu"
+      let best = null, bestD = 99;
+      Object.keys(STATE_KEYS).forEach(k => {
+        if (k.length < 5) return;
+        const d = stateEditDistance(s, k);
+        if (d < bestD) { bestD = d; best = k; }
+      });
+      if (best && bestD <= (s.length >= 9 ? 2 : 1)) out = STATE_KEYS[best];
+    }
+  }
+  STATE_CACHE.set(raw, out);
+  return out;
 }
 
 
-/* ---- Fetch Orders ---- */
+/* ---- Shared helpers ---- */
 
-async function fetchAmazonStateData(){
+// Default range: last 30 days up to yesterday (only fills empty inputs)
+function setStateDefaultDates(fromId, toId){
+  const f = document.getElementById(fromId), t = document.getElementById(toId);
+  if (f.value && t.value) return;
+  const end = new Date(); end.setDate(end.getDate() - 1);
+  const start = new Date(end); start.setDate(start.getDate() - 29);
+  const ymd = d => d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+  f.value = ymd(start); t.value = ymd(end);
+}
 
-const url =
-`https://sheets.googleapis.com/v4/spreadsheets/${AMAZON_STATE_SHEET_ID}/values/${encodeURIComponent(AMAZON_STATE_TAB)}?key=${API_KEY}`;
+function readStateRange(fromId, toId){
+  const startVal = document.getElementById(fromId).value;
+  const endVal = document.getElementById(toId).value;
+  if (!startVal || !endVal) { alert("Select date range"); return null; }
+  const [sy, sm, sd] = startVal.split("-").map(Number);
+  const [ey, em, ed] = endVal.split("-").map(Number);
+  return { start: new Date(sy, sm-1, sd), end: new Date(ey, em-1, ed, 23, 59, 59, 999) };
+}
 
-const res = await fetch(url);
-const json = await res.json();
+function statePct(n, d){ return d ? (n / d * 100).toFixed(1) + "%" : "–"; }
 
-return json.values || [];
-
+function exportStateTable(tableId, fileName){
+  const table = document.getElementById(tableId);
+  let csv = "";
+  table.querySelectorAll("tr").forEach(r => {
+    const arr = [];
+    r.querySelectorAll("th,td").forEach(c => arr.push(`"${c.innerText.replace(/"/g,'""')}"`));
+    csv += arr.join(",") + "\n";
+  });
+  const blob = new Blob([csv], {type:"text/csv"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = fileName; a.click();
+  URL.revokeObjectURL(url);
 }
 
 
-/* ---- Analytics ---- */
+/* ---- Amazon: reads the Orders tab (one row per order line) ---- */
 
 async function loadAmazonStateAnalytics(){
 
-const startVal = document.getElementById("amzStateFrom").value;
-const endVal = document.getElementById("amzStateTo").value;
+  const range = readStateRange("amzStateFrom", "amzStateTo");
+  if (!range) return;
+  const { start, end } = range;
 
-if(!startVal || !endVal){
-alert("Select date range");
-return;
-}
+  const tbody = document.querySelector("#amazonStatesTable tbody");
+  const tfoot = document.querySelector("#amazonStatesTable tfoot");
+  const note = document.getElementById("amzStateNote");
+  tbody.innerHTML = '<tr><td colspan="8">Loading...</td></tr>';
+  tfoot.innerHTML = ""; note.innerText = "";
 
-const start = new Date(startVal);
-const end = new Date(endVal);
-end.setHours(23,59,59,999);
+  try {
+    // only the 7 columns used (purchase-date … ship-state)
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${AMAZON_STATE_SHEET_ID}/values/${encodeURIComponent(AMAZON_STATE_TAB + "!A1:G")}?key=${API_KEY}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("Amazon Orders fetch failed: " + res.status);
+    const values = (await res.json()).values || [];
+    if (values.length < 2) { tbody.innerHTML = '<tr><td colspan="8">No data</td></tr>'; return; }
 
-const values = await fetchAmazonStateData();
+    const headers = values[0].map(h => String(h).toLowerCase().trim());
+    const dateIdx = headers.indexOf("purchase-date");
+    const orderIdx = headers.indexOf("amazon-order-id");
+    const stateIdx = headers.indexOf("ship-state");
+    const qtyIdx = headers.indexOf("quantity");
+    const priceIdx = headers.indexOf("item-price");
 
-if(values.length < 2) return;
+    // one entry per order: state, lines, units, revenue
+    const orders = new Map();
+    for (let i = 1; i < values.length; i++) {
+      const r = values[i];
+      const d = parseSheetDate(r[dateIdx]);
+      if (!d || d < start || d > end) continue;
+      const orderId = String(r[orderIdx] || "").trim();
+      if (!orderId) continue;
+      if (!orders.has(orderId)) orders.set(orderId, { state: null, rows: 0, qty: 0, rev: 0 });
+      const o = orders.get(orderId);
+      o.state = o.state || normalizeState(r[stateIdx]);
+      o.rows += 1;
+      o.qty += toFloatSafe(r[qtyIdx]);
+      o.rev += toFloatSafe(r[priceIdx]);
+    }
 
-const headers = values[0].map(h => h.toLowerCase().trim());
+    const stateMap = {};
+    let noState = 0;
+    const tot = { orders:0, qty:0, rev:0, multi:0 };
+    orders.forEach(o => {
+      if (!o.state) { noState++; return; }
+      if (!stateMap[o.state]) stateMap[o.state] = { orders:0, qty:0, rev:0, multi:0 };
+      const s = stateMap[o.state];
+      const multi = (o.qty >= 2 || o.rows > 1) ? 1 : 0;
+      s.orders++; s.qty += o.qty; s.rev += o.rev; s.multi += multi;
+      tot.orders++; tot.qty += o.qty; tot.rev += o.rev; tot.multi += multi;
+    });
 
-const dateIdx = headers.indexOf("purchase-date");
-const orderIdx = headers.indexOf("amazon-order-id");
-const stateIdx = headers.indexOf("ship-state");
-const qtyIdx = headers.indexOf("quantity");
+    const rows = Object.entries(stateMap).sort((a,b) => b[1].orders - a[1].orders);
+    tbody.innerHTML = rows.map(([state, s]) => `<tr>
+      <td>${state}</td>
+      <td>${fmtINR(s.orders)}</td>
+      <td>${statePct(s.orders, tot.orders)}</td>
+      <td>${fmtINR(s.qty)}</td>
+      <td>${fmtINR(s.rev)}</td>
+      <td>${s.orders ? fmtINR(s.rev / s.orders) : "–"}</td>
+      <td>${fmtINR(s.multi)}</td>
+      <td>${statePct(s.multi, tot.multi)}</td>
+    </tr>`).join("") || '<tr><td colspan="8">No orders in this range</td></tr>';
 
-const rows = values.slice(1);
+    tfoot.innerHTML = `<tr>
+      <td><b>Total</b></td>
+      <td>${fmtINR(tot.orders)}</td>
+      <td>100%</td>
+      <td>${fmtINR(tot.qty)}</td>
+      <td>${fmtINR(tot.rev)}</td>
+      <td>${tot.orders ? fmtINR(tot.rev / tot.orders) : "–"}</td>
+      <td>${fmtINR(tot.multi)}</td>
+      <td>100%</td>
+    </tr>`;
 
-/* ---- Order Tracking ---- */
+    if (noState) note.innerText = `${fmtINR(noState)} order(s) in this range have no ship state in the sheet and are left out.`;
 
-const orderStates = new Map();
-const multiOrders = new Set();
-
-rows.forEach(r=>{
-
-const d = parseSheetDate(r[dateIdx]);
-if(!d) return;
-
-if(d < start || d > end) return;
-
-const orderId = (r[orderIdx] || "").trim();
-const stateRaw = r[stateIdx];
-const qty = parseFloat(r[qtyIdx]||0);
-
-const state = normalizeState(stateRaw);
-if(!state) return;
-
-if(!orderStates.has(orderId)){
-orderStates.set(orderId,{state,rows:0,qty:0});
-}
-
-const obj = orderStates.get(orderId);
-
-obj.rows +=1;
-obj.qty += qty;
-
-});
-
-
-/* ---- Identify Multi Orders ---- */
-
-orderStates.forEach((v,k)=>{
-
-if(v.qty>=2 || v.rows>1){
-multiOrders.add(k);
-}
-
-});
-
-
-/* ---- Aggregate By State ---- */
-
-const stateMap = {};
-
-orderStates.forEach((v,k)=>{
-
-if(!stateMap[v.state]){
-stateMap[v.state] = {orders:0,multi:0};
-}
-
-stateMap[v.state].orders +=1;
-
-if(multiOrders.has(k)){
-stateMap[v.state].multi +=1;
-}
-
-});
-
-
-/* ---- Totals ---- */
-
-let totalOrders = orderStates.size;
-let totalMulti = multiOrders.size;
-
-
-/* ---- Render Table ---- */
-
-const tbody = document.querySelector("#amazonStatesTable tbody");
-
-tbody.innerHTML="";
-
-Object.entries(stateMap)
-.sort((a,b)=>b[1].orders-a[1].orders)
-.forEach(([state,data])=>{
-
-const share = Math.round((data.orders/totalOrders)*100);
-const multiShare = totalMulti ? Math.round((data.multi/totalMulti)*100):0;
-
-tbody.insertAdjacentHTML("beforeend",`
-
-<tr>
-<td>${state}</td>
-<td>${data.orders}</td>
-<td>${share}%</td>
-<td>${data.multi}</td>
-<td>${multiShare}%</td>
-</tr>
-
-`);
-
-});
-
-
-document.getElementById("amzStateTotalOrders").innerText = totalOrders;
-document.getElementById("amzStateTotalMulti").innerText = totalMulti;
-
+  } catch (err) {
+    console.error("Amazon state analytics error:", err);
+    tbody.innerHTML = '<tr><td colspan="8" style="color:#d00;">Error fetching data. Check console.</td></tr>';
+  }
 }
 
 
-/* ---- Export ---- */
+/* ---- Shopify: reads the small "State Summary" tab ----
+   Date | State | Orders | Units | Revenue | Shipped | Freight | Delivered | RTO */
 
-function exportAmazonStates(){
+async function loadShopifyStateAnalytics(){
 
-const table = document.getElementById("amazonStatesTable");
+  const range = readStateRange("shopStateFrom", "shopStateTo");
+  if (!range) return;
+  const { start, end } = range;
 
-let csv="";
+  const tbody = document.querySelector("#shopifyStatesTable tbody");
+  const tfoot = document.querySelector("#shopifyStatesTable tfoot");
+  tbody.innerHTML = '<tr><td colspan="10">Loading...</td></tr>';
+  tfoot.innerHTML = "";
 
-table.querySelectorAll("tr").forEach(r=>{
+  try {
+    const values = await fetchTab(SHOPIFY_STATE_TAB);
+    if (values.length < 2) {
+      tbody.innerHTML = '<tr><td colspan="10">No data. Run the Shopify summary script once to create the State Summary tab.</td></tr>';
+      return;
+    }
 
-const cols = r.querySelectorAll("th,td");
+    const h = values[0].map(x => String(x || "").toLowerCase().trim());
+    const ix = {
+      date: h.indexOf("date"), state: h.indexOf("state"), orders: h.indexOf("orders"), units: h.indexOf("units"),
+      rev: h.indexOf("revenue"), shipped: h.indexOf("shipped"), freight: h.indexOf("freight"),
+      del: h.indexOf("delivered"), rto: h.indexOf("rto")
+    };
 
-const arr=[];
+    const stateMap = {};
+    const tot = { orders:0, units:0, rev:0, shipped:0, freight:0, del:0, rto:0 };
+    for (let i = 1; i < values.length; i++) {
+      const r = values[i];
+      const d = parseShopifyDate(r[ix.date]);
+      if (!d || d < start || d > end) continue;
+      const st = String(r[ix.state] || "").trim() || "Not given";
+      if (!stateMap[st]) stateMap[st] = { orders:0, units:0, rev:0, shipped:0, freight:0, del:0, rto:0 };
+      const s = stateMap[st];
+      Object.keys(tot).forEach(k => { const v = toNum(r[ix[k]]); s[k] += v; tot[k] += v; });
+    }
 
-cols.forEach(c=>arr.push(`"${c.innerText}"`));
+    const row = (name, s) => `<tr>
+      <td>${name}</td>
+      <td>${fmtINR(s.orders)}</td>
+      <td>${statePct(s.orders, tot.orders)}</td>
+      <td>${fmtINR(s.units)}</td>
+      <td>${fmtINR(s.rev)}</td>
+      <td>${s.orders ? fmtINR(s.rev / s.orders) : "–"}</td>
+      <td>${fmtINR(s.del)}</td>
+      <td>${fmtINR(s.rto)}</td>
+      <td>${statePct(s.rto, s.del + s.rto)}</td>
+      <td>${s.shipped ? fmtINR(s.freight / s.shipped) : "–"}</td>
+    </tr>`;
 
-csv+=arr.join(",")+"\n";
+    const rows = Object.entries(stateMap)
+      .sort((a,b) => (a[0] === "Not given") - (b[0] === "Not given") || b[1].orders - a[1].orders);
+    tbody.innerHTML = rows.map(([st, s]) => row(st, s)).join("") || '<tr><td colspan="10">No orders in this range</td></tr>';
+    tfoot.innerHTML = row("<b>Total</b>", tot);
 
-});
-
-const blob = new Blob([csv],{type:"text/csv"});
-
-const url = URL.createObjectURL(blob);
-
-const a = document.createElement("a");
-
-a.href=url;
-a.download="amazon_state_analytics.csv";
-
-a.click();
-
-URL.revokeObjectURL(url);
-
+  } catch (err) {
+    console.error("Shopify state analytics error:", err);
+    tbody.innerHTML = '<tr><td colspan="10" style="color:#d00;">Error fetching data. Check console.</td></tr>';
+  }
 }
+
   
 </script>
   
