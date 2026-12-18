@@ -227,7 +227,7 @@ body {
   <div class="card" onclick="showSection('analyticsUnits')">Multi Units</div>
   <div class="card" onclick="showSection('analyticsSku'); setSkuDefaultDates();">SKU</div>
   <div class="card" onclick="showSection('analyticsStates')">States</div>
-  <div class="card" onclick="showSection('analyticsCity')">City-wise Sales</div>
+  <div class="card" onclick="showSection('analyticsCity')">City</div>
   <div class="card" onclick="showSection('analyticsFreight'); setFreightYesterday();">Freight</div>
   <div class="card" onclick="showSection('analyticsCourier'); setCourierYesterday();">Courier</div>
 </div>
@@ -490,7 +490,7 @@ Back to States
 
 <!-- ANALYTICS: CITY-WISE SALES -->
 <div class="container hidden" id="analyticsCity">
-  <h2>City-wise Sales</h2>
+  <h2>City Analytics</h2>
 
   <div class="card-grid">
     <div class="card amazon" onclick="showSection('analyticsCityAmazon'); openCitySales('amazon');">
@@ -510,7 +510,7 @@ Back to States
 <!-- ANALYTICS: CITY-WISE SALES - AMAZON -->
 <div class="container hidden" id="analyticsCityAmazon">
 
-<h2>Amazon – City-wise Sales</h2>
+<h2>Amazon – City Analytics</h2>
 
 <div class="filters">
 From: <input type="date" id="amazonCityFrom">
@@ -546,7 +546,7 @@ SKU: <select id="amazonCitySku" onchange="renderCitySales('amazon')"><option val
 <p id="amazonCityNote" class="city-note"></p>
 
 <button class="btn" onclick="showSection('analyticsCity')">
-Back to City-wise Sales
+Back to City
 </button>
 
 </div>
@@ -554,7 +554,7 @@ Back to City-wise Sales
 <!-- ANALYTICS: CITY-WISE SALES - SHOPIFY -->
 <div class="container hidden" id="analyticsCityShopify">
 
-<h2>Shopify – City-wise Sales</h2>
+<h2>Shopify – City Analytics</h2>
 
 <div class="filters">
 From: <input type="date" id="shopifyCityFrom">
@@ -590,7 +590,7 @@ SKU: <select id="shopifyCitySku" onchange="renderCitySales('shopify')"><option v
 <p id="shopifyCityNote" class="city-note"></p>
 
 <button class="btn" onclick="showSection('analyticsCity')">
-Back to City-wise Sales
+Back to City
 </button>
 
 </div>
