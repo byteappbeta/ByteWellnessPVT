@@ -224,6 +224,7 @@ body {
   <h2>Analytics</h2>
 
 <div class="card-grid">
+  <div class="card" onclick="showSection('analyticsTotalSales'); openTotalSales();">Total Sales</div>
   <div class="card" onclick="showSection('analyticsUnits')">Multi Units</div>
   <div class="card" onclick="showSection('analyticsSku'); setSkuDefaultDates();">SKU</div>
   <div class="card" onclick="showSection('analyticsStates')">States</div>
@@ -684,6 +685,65 @@ Back to Analytics
 </button>
 
 </div>
+
+<!-- ANALYTICS: TOTAL SALES (bar graph) -->
+<div class="container hidden" id="analyticsTotalSales">
+  <h2>Total Sales</h2>
+
+  <div class="filters">
+    From: <input type="date" id="tsFrom">
+    To: <input type="date" id="tsTo">
+    Group by:
+    <select id="tsGroup" onchange="renderTotalSales()">
+      <option value="auto">Auto</option>
+      <option value="day">Day</option>
+      <option value="week">Week</option>
+      <option value="month">Month</option>
+    </select>
+  </div>
+
+  <div class="ts-channels" id="tsChannels">
+    <label class="ts-chip amazon-chip"><input type="checkbox" value="Amazon" onchange="tsChannelChanged()"> Amazon</label>
+    <label class="ts-chip shopify-chip"><input type="checkbox" value="Shopify" onchange="tsChannelChanged()"> Shopify</label>
+    <label class="ts-chip flipkart-chip"><input type="checkbox" value="Flipkart" onchange="tsChannelChanged()"> Flipkart</label>
+    <label class="ts-chip blinkit-chip"><input type="checkbox" value="Blinkit" onchange="tsChannelChanged()"> Blinkit</label>
+  </div>
+  <p class="ts-hint">No channel ticked = all channels together</p>
+
+  <div style="text-align:center;">
+    <button class="btn" style="margin-top:10px;" onclick="loadTotalSales()">Apply</button>
+  </div>
+
+  <div class="ts-kpis" id="tsKpis"></div>
+
+  <div class="ts-chart-scroll">
+    <div class="ts-chart-box" id="tsChartBox">
+      <canvas id="tsChart"></canvas>
+    </div>
+  </div>
+
+  <p id="tsStatus" style="text-align:center; font-weight:600; margin-top:15px;">Select dates and tap Apply</p>
+
+  <button class="btn" onclick="showSection('analytics')">Back to Analytics</button>
+</div>
+
+<style>
+  .ts-channels { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; margin-top:15px; }
+  .ts-chip { display:inline-flex; align-items:center; gap:6px; padding:8px 14px; border-radius:20px; border:2px solid #ccc; background:#fff; font-weight:600; font-size:14px; cursor:pointer; user-select:none; }
+  .ts-chip input { accent-color:#1C39BB; width:16px; height:16px; margin:0; }
+  .ts-chip.amazon-chip.on { border-color:#FF9900; background:#FFF4E0; }
+  .ts-chip.shopify-chip.on { border-color:#96BF48; background:#F1F8E6; }
+  .ts-chip.flipkart-chip.on { border-color:#2874F0; background:#E7F0FE; }
+  .ts-chip.blinkit-chip.on { border-color:#E0C800; background:#FEFBE0; }
+  .ts-hint { text-align:center; font-size:12px; color:#777; margin:8px 0 0; }
+  .ts-kpis { display:flex; flex-wrap:wrap; justify-content:center; gap:12px; margin-top:20px; }
+  .ts-kpi { background:#fff; border-radius:12px; box-shadow:0 4px 14px rgba(0,0,0,0.08); padding:12px 18px; min-width:120px; text-align:center; }
+  .ts-kpi .lbl { font-size:12px; font-weight:600; color:#666; text-transform:uppercase; }
+  .ts-kpi .val { font-size:20px; font-weight:800; color:#1C39BB; margin-top:4px; }
+  .ts-kpi .bar { height:4px; border-radius:2px; margin-top:6px; }
+  .ts-chart-scroll { overflow-x:auto; margin-top:20px; background:#fff; border-radius:12px; box-shadow:0 5px 20px rgba(0,0,0,0.08); }
+  .ts-chart-box { position:relative; height:380px; min-width:100%; padding:10px; box-sizing:border-box; }
+</style>
 
 <!-- SALES MAIN PAGE -->
 <div class="container hidden" id="sales">
@@ -1485,7 +1545,8 @@ const SECTIONS = [
   "analyticsCityAmazon",
   "analyticsCityShopify",
   "analyticsFreight",
-  "analyticsCourier"
+  "analyticsCourier",
+  "analyticsTotalSales"
 ];
 
 function showSection(id) {
@@ -4164,6 +4225,232 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
 
+
+<script>
+/* ====== ANALYTICS: TOTAL SALES BAR GRAPH ====== */
+const TS_CHANNELS = ['Amazon', 'Shopify', 'Flipkart', 'Blinkit'];
+const TS_COLORS = { Amazon:'#FF9900', Shopify:'#96BF48', Flipkart:'#2874F0', Blinkit:'#F2D600', All:'#1C39BB' };
+// Same sheets and columns as Total Sales & Share
+const TS_SOURCES = {
+  Amazon:   { id:'1e4Vdkw2Ms0dCxskAKbUfLk3ttqeFT_nbQDhsPtKWWhA', tab:'Summary',      dateCol:'date',       amtCol:'gross' },
+  Shopify:  { id:'1JlCAQoJkF8sLm3RvQ_fGmALmLOR4bo338pZB2gQIhJk', tab:'Daily Totals', dateCol:'date',       amtCol:'order total' },
+  Flipkart: { id:'1e98eoyoGOeEiQ3hFAKBON-VH85byuXV042vzqC8Yhkw', tab:'SALES',        dateCol:'ordered on', amtCol:'invoice amount' },
+  Blinkit:  { id:'1LJ7H8Zwy8-mM_1K0TCdke-89qfK00yQAV04OtitC45Q', tab:'sheet1',       dateCol:'date',       amtCol:'sales' }
+};
+const tsCache = {};   // channel -> { at, byDay: { 'YYYY-MM-DD': amount }, error }
+let tsChartObj = null;
+
+function tsKey(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function tsNum(v) {
+  return parseFloat(String(v || '0').replace(/[₹,\s]/g, '')) || 0;
+}
+function tsMoney(v) {
+  return '₹' + Math.round(v).toLocaleString('en-IN');
+}
+function tsShort(v) {
+  if (v >= 1e7) return '₹' + (v / 1e7).toFixed(1) + 'Cr';
+  if (v >= 1e5) return '₹' + (v / 1e5).toFixed(1) + 'L';
+  if (v >= 1e3) return '₹' + (v / 1e3).toFixed(1) + 'K';
+  return '₹' + Math.round(v);
+}
+
+async function tsFetchChannel(ch, force) {
+  const c = tsCache[ch];
+  if (!force && c && !c.error && Date.now() - c.at < 10 * 60 * 1000) return c;
+  const src = TS_SOURCES[ch];
+  const out = { at: Date.now(), byDay: {}, error: null };
+  try {
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${src.id}/values/${encodeURIComponent(src.tab)}!A1:Z?key=${API_KEY}`;
+    const res = await fetch(url);
+    const data = await res.json();
+    if (data.error) throw new Error(data.error.message || 'Sheet error');
+    const vals = data.values || [];
+    const headers = (vals[0] || []).map(h => String(h || '').toLowerCase().trim());
+    const di = headers.indexOf(src.dateCol), ai = headers.indexOf(src.amtCol);
+    if (di === -1 || ai === -1) throw new Error('Columns not found');
+    for (let i = 1; i < vals.length; i++) {
+      const d = parseDate(vals[i][di]);
+      if (!d || isNaN(d)) continue;
+      const k = tsKey(d);
+      out.byDay[k] = (out.byDay[k] || 0) + tsNum(vals[i][ai]);
+    }
+  } catch (err) {
+    console.warn('Total Sales: error fetching ' + ch, err);
+    out.error = err.message || String(err);
+  }
+  tsCache[ch] = out;
+  return out;
+}
+
+function tsSelectedChannels() {
+  return Array.from(document.querySelectorAll('#tsChannels input:checked')).map(i => i.value);
+}
+
+function tsChannelChanged() {
+  document.querySelectorAll('#tsChannels .ts-chip').forEach(l => {
+    l.classList.toggle('on', l.querySelector('input').checked);
+  });
+  loadTotalSales(false);
+}
+
+function openTotalSales() {
+  const f = document.getElementById('tsFrom'), t = document.getElementById('tsTo');
+  if (!f.value || !t.value) {
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    const s = new Date(y); s.setDate(s.getDate() - 29);
+    f.value = tsKey(s);
+    t.value = tsKey(y);
+  }
+  loadTotalSales(false);
+}
+
+async function loadTotalSales(force = true) {
+  const fv = document.getElementById('tsFrom').value, tv = document.getElementById('tsTo').value;
+  if (!fv || !tv) { document.getElementById('tsStatus').innerText = 'Select both From and To dates'; return; }
+  if (fv > tv) { document.getElementById('tsStatus').innerText = 'From date is after To date'; return; }
+  const sel = tsSelectedChannels();
+  const need = sel.length ? sel : TS_CHANNELS;
+  document.getElementById('tsStatus').innerText = 'Fetching data...';
+  await Promise.all(need.map(ch => tsFetchChannel(ch, force)));
+  renderTotalSales();
+}
+
+// Bucket start for a date: day, week (Mon) or month
+function tsBucketStart(d, g) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  if (g === 'week') x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+  if (g === 'month') x.setDate(1);
+  return x;
+}
+function tsBucketLabel(d, g) {
+  const mon = d.toLocaleString('en-IN', { month: 'short' });
+  if (g === 'month') return mon + ' ' + String(d.getFullYear()).slice(2);
+  if (g === 'week') return 'Wk ' + d.getDate() + ' ' + mon;
+  return d.getDate() + ' ' + mon;
+}
+
+function renderTotalSales() {
+  const fv = document.getElementById('tsFrom').value, tv = document.getElementById('tsTo').value;
+  if (!fv || !tv || fv > tv) return;
+  const [fy, fm, fd] = fv.split('-').map(Number), [ty, tm, td] = tv.split('-').map(Number);
+  const start = new Date(fy, fm - 1, fd), end = new Date(ty, tm - 1, td);
+  const days = Math.round((end - start) / 86400000) + 1;
+
+  let g = document.getElementById('tsGroup').value;
+  if (g === 'auto') g = days <= 45 ? 'day' : days <= 180 ? 'week' : 'month';
+
+  const sel = tsSelectedChannels();
+  const chans = sel.length ? sel : TS_CHANNELS;
+  const missing = chans.filter(ch => !tsCache[ch]);
+  if (missing.length) { loadTotalSales(false); return; }
+
+  // Build buckets covering the full range (so empty days show as 0)
+  const buckets = [], idx = {};
+  for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+    const b = tsKey(tsBucketStart(d, g));
+    if (!(b in idx)) { idx[b] = buckets.length; buckets.push({ key: b, date: tsBucketStart(d, g) }); }
+  }
+  const series = {};
+  const totals = {};
+  chans.forEach(ch => {
+    series[ch] = new Array(buckets.length).fill(0);
+    totals[ch] = 0;
+    const byDay = tsCache[ch].byDay;
+    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+      const v = byDay[tsKey(d)] || 0;
+      if (!v) continue;
+      series[ch][idx[tsKey(tsBucketStart(d, g))]] += v;
+      totals[ch] += v;
+    }
+  });
+  const grand = chans.reduce((a, ch) => a + totals[ch], 0);
+  const bucketTotals = buckets.map((_, i) => chans.reduce((a, ch) => a + series[ch][i], 0));
+
+  // KPI tiles: grand total + per channel
+  const periodWord = { day: 'day', week: 'week', month: 'month' }[g];
+  let kpi = `<div class="ts-kpi"><div class="lbl">${sel.length ? 'Total (selected)' : 'Total (all channels)'}</div><div class="val">${tsMoney(grand)}</div><div class="bar" style="background:${TS_COLORS.All}"></div></div>`;
+  kpi += `<div class="ts-kpi"><div class="lbl">Avg per ${periodWord}</div><div class="val">${tsMoney(buckets.length ? grand / buckets.length : 0)}</div><div class="bar" style="background:#bbb"></div></div>`;
+  chans.forEach(ch => {
+    const pct = grand ? Math.round(totals[ch] / grand * 100) : 0;
+    const err = tsCache[ch].error ? ' ⚠️' : '';
+    kpi += `<div class="ts-kpi"><div class="lbl">${ch}${err}</div><div class="val">${tsMoney(totals[ch])}</div><div class="lbl" style="text-transform:none;margin-top:2px;">${pct}% share</div><div class="bar" style="background:${TS_COLORS[ch]}"></div></div>`;
+  });
+  document.getElementById('tsKpis').innerHTML = kpi;
+
+  // Datasets: no channel ticked = one combined bar; otherwise one coloured stack per channel
+  const combined = sel.length === 0;
+  const datasets = combined
+    ? [{ label: 'All channels', data: bucketTotals, backgroundColor: TS_COLORS.All, borderRadius: 4 }]
+    : chans.map(ch => ({ label: ch, data: series[ch], backgroundColor: TS_COLORS[ch], borderRadius: 2, stack: 's' }));
+
+  // Wider canvas when there are many bars, so it scrolls sideways on phones
+  const box = document.getElementById('tsChartBox');
+  box.style.minWidth = (buckets.length * 30) + 'px';
+
+  const showTop = buckets.length <= 16;
+  const totalLabels = {
+    id: 'tsTotals',
+    afterDatasetsDraw(chart) {
+      if (!showTop) return;
+      const firstBar = chart.getDatasetMeta(0).data[0];
+      if (!firstBar || firstBar.width < 34) return;   // too narrow for labels (tooltips still work)
+      const { ctx } = chart;
+      const lastMeta = chart.getDatasetMeta(chart.data.datasets.length - 1);
+      ctx.save();
+      ctx.font = '600 10px Montserrat, sans-serif';
+      ctx.fillStyle = '#333';
+      ctx.textAlign = 'center';
+      lastMeta.data.forEach((bar, i) => {
+        if (!bucketTotals[i]) return;
+        let top = bar.y;
+        chart.data.datasets.forEach((_, di) => {
+          const m = chart.getDatasetMeta(di);
+          if (!m.hidden && m.data[i]) top = Math.min(top, m.data[i].y);
+        });
+        ctx.fillText(tsShort(bucketTotals[i]), bar.x, top - 4);
+      });
+      ctx.restore();
+    }
+  };
+
+  if (tsChartObj) tsChartObj.destroy();
+  tsChartObj = new Chart(document.getElementById('tsChart').getContext('2d'), {
+    type: 'bar',
+    data: { labels: buckets.map(b => tsBucketLabel(b.date, g)), datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      layout: { padding: { top: 18 } },
+      scales: {
+        x: { stacked: true, grid: { display: false }, ticks: { maxRotation: 60, autoSkip: false, font: { size: 10 } } },
+        y: { stacked: true, beginAtZero: true, ticks: { callback: v => tsShort(v) } }
+      },
+      plugins: {
+        legend: { display: !combined, position: 'top' },
+        title: { display: true, text: `Total Sales by ${periodWord}` + (combined ? ' (all channels)' : ''), font: { size: 15, weight: 'bold' } },
+        tooltip: {
+          callbacks: {
+            label: c => `${c.dataset.label}: ${tsMoney(c.parsed.y)}`,
+            afterBody: items => {
+              const i = items[0].dataIndex;
+              if (combined) return chans.map(ch => `${ch}: ${tsMoney(series[ch][i])}`);
+              return chans.length > 1 ? ['Total: ' + tsMoney(bucketTotals[i])] : [];
+            }
+          }
+        }
+      }
+    },
+    plugins: [totalLabels]
+  });
+
+  const errs = chans.filter(ch => tsCache[ch].error);
+  document.getElementById('tsStatus').innerText = errs.length
+    ? `Could not load ${errs.join(', ')} (shown as ₹0).`
+    : (grand ? '' : 'No sales data for this date range.');
+}
+</script>
 
 </body>
 </html>
