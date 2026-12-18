@@ -142,6 +142,15 @@ body {
   min-width: 1400px; /* adjust if you add more cities */
 }
 
+    /* City-wise sales */
+    .city-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+    .city-table { font-size:14px; }
+    .city-table th, .city-table td { padding:10px 8px; white-space:nowrap; }
+    .city-table td.city-name { text-align:left; font-weight:600; }
+    .city-table td.city-state { text-align:left; color:#666; }
+    .filters select { margin:0 10px; padding:8px; font-size:14px; max-width:260px; }
+    .city-note { text-align:center; font-size:13px; color:#666; margin-top:10px; white-space:pre-line; }
+
     /* SKU analytics */
     .sku-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; }
     #skuTable { font-size:14px; }
@@ -218,6 +227,7 @@ body {
   <div class="card" onclick="showSection('analyticsUnits')">Multi Units</div>
   <div class="card" onclick="showSection('analyticsSku'); setSkuDefaultDates();">SKU</div>
   <div class="card" onclick="showSection('analyticsStates')">States</div>
+  <div class="card" onclick="showSection('analyticsCity')">City-wise Sales</div>
   <div class="card" onclick="showSection('analyticsFreight'); setFreightYesterday();">Freight</div>
   <div class="card" onclick="showSection('analyticsCourier'); setCourierYesterday();">Courier</div>
 </div>
@@ -474,6 +484,113 @@ Orders, Units and Revenue by order date and billing state. Delivered and RTO by 
 
 <button class="btn" onclick="showSection('analyticsStates')">
 Back to States
+</button>
+
+</div>
+
+<!-- ANALYTICS: CITY-WISE SALES -->
+<div class="container hidden" id="analyticsCity">
+  <h2>City-wise Sales</h2>
+
+  <div class="card-grid">
+    <div class="card amazon" onclick="showSection('analyticsCityAmazon'); openCitySales('amazon');">
+      Amazon
+    </div>
+
+    <div class="card shopify" onclick="showSection('analyticsCityShopify'); openCitySales('shopify');">
+      Shopify
+    </div>
+  </div>
+
+  <button class="btn" onclick="showSection('analytics')">
+    Back to Analytics
+  </button>
+</div>
+
+<!-- ANALYTICS: CITY-WISE SALES - AMAZON -->
+<div class="container hidden" id="analyticsCityAmazon">
+
+<h2>Amazon – City-wise Sales</h2>
+
+<div class="filters">
+From: <input type="date" id="amazonCityFrom">
+To: <input type="date" id="amazonCityTo">
+SKU: <select id="amazonCitySku" onchange="renderCitySales('amazon')"><option value="">All SKUs</option></select>
+
+<button class="btn" onclick="loadCitySales('amazon')">Apply</button>
+<button class="btn" style="background:#0f915a;" onclick="exportStateTable('amazonCityTable','amazon_citywise_sales.csv')">Export</button>
+</div>
+
+<p id="amazonCityHeading" style="text-align:center; font-weight:600; margin-top:15px;"></p>
+
+<div class="city-wrap">
+<table id="amazonCityTable" class="city-table">
+<thead>
+<tr>
+<th>#</th>
+<th>City</th>
+<th>State</th>
+<th>Orders</th>
+<th>Share%</th>
+<th>Units</th>
+<th>Revenue</th>
+<th>Avg Order</th>
+</tr>
+</thead>
+<tbody>
+<tr><td colspan="8">Select dates and tap Apply</td></tr>
+</tbody>
+<tfoot></tfoot>
+</table>
+</div>
+<p id="amazonCityNote" class="city-note"></p>
+
+<button class="btn" onclick="showSection('analyticsCity')">
+Back to City-wise Sales
+</button>
+
+</div>
+
+<!-- ANALYTICS: CITY-WISE SALES - SHOPIFY -->
+<div class="container hidden" id="analyticsCityShopify">
+
+<h2>Shopify – City-wise Sales</h2>
+
+<div class="filters">
+From: <input type="date" id="shopifyCityFrom">
+To: <input type="date" id="shopifyCityTo">
+SKU: <select id="shopifyCitySku" onchange="renderCitySales('shopify')"><option value="">All SKUs</option></select>
+
+<button class="btn" onclick="loadCitySales('shopify')">Apply</button>
+<button class="btn" style="background:#0f915a;" onclick="exportStateTable('shopifyCityTable','shopify_citywise_sales.csv')">Export</button>
+</div>
+
+<p id="shopifyCityHeading" style="text-align:center; font-weight:600; margin-top:15px;"></p>
+
+<div class="city-wrap">
+<table id="shopifyCityTable" class="city-table">
+<thead>
+<tr>
+<th>#</th>
+<th>City</th>
+<th>State</th>
+<th>Orders</th>
+<th>Share%</th>
+<th>Units</th>
+<th>Revenue</th>
+<th>Avg Order</th>
+</tr>
+</thead>
+<tbody>
+<tr><td colspan="8">Select dates and tap Apply</td></tr>
+</tbody>
+<tfoot></tfoot>
+</table>
+</div>
+<p id="shopifyCityNote" class="city-note"></p>
+
+<button class="btn" onclick="showSection('analyticsCity')">
+Back to City-wise Sales
 </button>
 
 </div>
@@ -1364,6 +1481,9 @@ const SECTIONS = [
   "analyticsStates",
   "analyticsStatesAmazon",
   "analyticsStatesShopify",
+  "analyticsCity",
+  "analyticsCityAmazon",
+  "analyticsCityShopify",
   "analyticsFreight",
   "analyticsCourier"
 ];
@@ -3426,6 +3546,276 @@ async function loadSkuAnalytics(){
   if (unmapped.size) notes.push("Only SKUs in the \"All warehouses SKU\" tab are shown. Not listed there: " + [...unmapped].sort().join(", ") + ".");
   if (failed.length) notes.push("Could not load: " + failed.map(k => names[k]).join(", ") + ".");
   note.innerText = notes.join("\n");
+}
+</script>
+<script>
+/* ====== ANALYTICS: CITY-WISE SALES (Amazon + Shopify) ======
+   Amazon:  "Orders" tab of the Amazon sheet (one row per order line):
+            purchase-date | amazon-order-id | sku | quantity | item-price | ship-city | ship-state
+            Revenue = item-price.
+   Shopify: "Orders_API" tab (one row per order line) for date, order, SKU, qty and price.
+            Billing City is mostly blank there, so the city comes from "Sheet1"
+            (Shiprocket Address City / State) by Order ID, then Billing City as a fallback.
+            Revenue = Order Total once per order for all SKUs, Qty x Price for one SKU.
+   Both sheets are read once and kept for 10 minutes, so changing the SKU or the
+   dates does not load them again. */
+
+const CITY_CACHE_MS = 10 * 60 * 1000;
+const CITY_DATA = { amazon: null, shopify: null };   // { at, lines, skus }
+const CITY_LOADING = { amazon: null, shopify: null };
+
+// Old or alternate names -> one city name (keys: upper case, letters and spaces only)
+const CITY_ALIASES = {
+  "BANGALORE": "Bengaluru", "BANGLORE": "Bengaluru", "BENGALURU URBAN": "Bengaluru", "BANGALORE URBAN": "Bengaluru",
+  "BANGALURU": "Bengaluru", "BENGALORE": "Bengaluru", "BENGALURU KARNATAKA": "Bengaluru",
+  "GURGAON": "Gurugram", "GURGRAM": "Gurugram", "MYSORE": "Mysuru", "BOMBAY": "Mumbai", "CALCUTTA": "Kolkata",
+  "MADRAS": "Chennai", "TRIVANDRUM": "Thiruvananthapuram", "POONA": "Pune", "BARODA": "Vadodara",
+  "MANGALORE": "Mangaluru", "BELGAUM": "Belagavi", "HUBLI": "Hubballi", "GULBARGA": "Kalaburagi",
+  "PONDICHERRY": "Puducherry", "VIZAG": "Visakhapatnam", "COCHIN": "Kochi", "CALICUT": "Kozhikode",
+  "TRICHY": "Tiruchirappalli", "TIRUCHIRAPALLI": "Tiruchirappalli", "ALLAHABAD": "Prayagraj"
+};
+const CITY_NAME_CACHE = new Map();
+
+function cityTitle(s){
+  return s.toLowerCase().replace(/(^|[\s\-\/(.])([a-z])/g, (m, p, c) => p + c.toUpperCase());
+}
+
+// Returns a clean city name, or "" if blank
+function normalizeCity(raw, state){
+  const val = (raw === null || raw === undefined) ? "" : String(raw).replace(/\s+/g, " ").trim();
+  const id = val + "|" + (state || "");
+  if (CITY_NAME_CACHE.has(id)) return CITY_NAME_CACHE.get(id);
+  let out = "";
+  const key = val.toUpperCase().replace(/[^A-Z ]/g, " ").replace(/\s+/g, " ").trim();
+  if (key) {
+    if (CITY_ALIASES[key]) out = CITY_ALIASES[key];
+    // "New Delhi", "South West Delhi", "Delhi NCR" ... -> Delhi (only for Delhi addresses)
+    else if (/\bDELHI\b/.test(key) && (!state || state === "Delhi")) out = "Delhi";
+    else out = cityTitle(val);
+  }
+  CITY_NAME_CACHE.set(id, out);
+  return out;
+}
+
+function cityDayNum(d){ return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
+
+async function citySheetValues(sheetId, range){
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${encodeURIComponent(range)}?key=${API_KEY}`;
+  const res = await fetch(url);
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || json.error) throw new Error(range + ": " + ((json.error && json.error.message) || res.status));
+  return json.values || [];
+}
+
+/* ---- Readers: each returns { lines, notes } where a line is
+   { day, order, sku, qty, rev, total, city, state }  (total = order total, Shopify only) ---- */
+
+async function readAmazonCityLines(){
+  const values = await citySheetValues(AMAZON_STATE_SHEET_ID, "Orders!A1:G");
+  const lines = [];
+  if (values.length < 2) return { lines, notes: [] };
+  const h = values[0].map(x => String(x || "").toLowerCase().trim());
+  const ix = { date: h.indexOf("purchase-date"), order: h.indexOf("amazon-order-id"), sku: h.indexOf("sku"),
+    qty: h.indexOf("quantity"), price: h.indexOf("item-price"), city: h.indexOf("ship-city"), state: h.indexOf("ship-state") };
+  if (ix.date === -1 || ix.sku === -1 || ix.city === -1) throw new Error("Amazon Orders tab: expected columns not found");
+  for (let i = 1; i < values.length; i++) {
+    const r = values[i];
+    const d = skuParseDate(r[ix.date]);
+    if (!d) continue;
+    const state = normalizeState(r[ix.state]) || "";
+    lines.push({
+      day: cityDayNum(d),
+      order: String(r[ix.order] || "").trim() || ("row" + i),
+      sku: String(r[ix.sku] || "").trim(),
+      qty: toNum(r[ix.qty]),
+      rev: toNum(r[ix.price]),
+      total: null,
+      city: normalizeCity(r[ix.city], state),
+      state
+    });
+  }
+  return { lines, notes: [] };
+}
+
+async function readShopifyCityLines(){
+  const [orders, ship] = await Promise.all([
+    citySheetValues(SHOPIFY_SHEET_ID, "Orders_API!A1:K"),
+    citySheetValues(SHOPIFY_SHEET_ID, "Sheet1!A1:H")
+  ]);
+  const lines = [];
+  if (orders.length < 2) return { lines, notes: [] };
+
+  // Order ID -> Shiprocket city/state
+  const where = new Map();
+  if (ship.length > 1) {
+    const hs = ship[0].map(x => String(x || "").toLowerCase().trim());
+    const sOrder = hs.indexOf("order id"), sCity = hs.indexOf("address city"), sState = hs.indexOf("address state");
+    if (sOrder !== -1 && sCity !== -1) {
+      for (let i = 1; i < ship.length; i++) {
+        const r = ship[i];
+        const id = String(r[sOrder] || "").trim().replace(/\.0+$/, "");
+        const city = String(r[sCity] || "").trim();
+        if (id && city && !where.has(id)) where.set(id, { city, state: sState !== -1 ? r[sState] : "" });
+      }
+    }
+  }
+
+  const h = orders[0].map(x => String(x || "").toLowerCase().trim());
+  const ix = { date: h.indexOf("date"), order: h.indexOf("order number"), sku: h.indexOf("sku"), qty: h.indexOf("qty"),
+    price: h.indexOf("price (per unit)"), total: h.indexOf("total price (order)"),
+    city: h.indexOf("billing city"), state: h.indexOf("billing state") };
+  if (ix.date === -1 || ix.order === -1) throw new Error("Shopify Orders_API tab: expected columns not found");
+
+  for (let i = 1; i < orders.length; i++) {
+    const r = orders[i];
+    const d = skuParseDate(r[ix.date]);
+    if (!d) continue;
+    const order = String(r[ix.order] || "").trim().replace(/\.0+$/, "");
+    if (!order) continue;
+    const w = where.get(order);
+    const rawCity = w ? w.city : (ix.city !== -1 ? r[ix.city] : "");
+    const state = normalizeState(w && w.state ? w.state : (ix.state !== -1 ? r[ix.state] : "")) || "";
+    const qty = ix.qty !== -1 ? toNum(r[ix.qty]) : 0;
+    lines.push({
+      day: cityDayNum(d),
+      order,
+      sku: ix.sku !== -1 ? String(r[ix.sku] || "").trim() : "",
+      qty,
+      rev: qty * (ix.price !== -1 ? toNum(r[ix.price]) : 0),
+      total: ix.total !== -1 ? toNum(r[ix.total]) : 0,
+      city: normalizeCity(rawCity, state),
+      state
+    });
+  }
+  return { lines, notes: [] };
+}
+
+/* ---- Loading and rendering ---- */
+
+async function getCityData(ch, force){
+  const c = CITY_DATA[ch];
+  if (!force && c && Date.now() - c.at < CITY_CACHE_MS) return c;
+  if (!CITY_LOADING[ch]) {
+    CITY_LOADING[ch] = (ch === "amazon" ? readAmazonCityLines() : readShopifyCityLines())
+      .then(({ lines }) => {
+        const skus = [...new Set(lines.map(l => l.sku).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+        CITY_DATA[ch] = { at: Date.now(), lines, skus };
+        return CITY_DATA[ch];
+      })
+      .finally(() => { CITY_LOADING[ch] = null; });
+  }
+  return CITY_LOADING[ch];
+}
+
+function fillCitySkuOptions(ch, skus){
+  const sel = document.getElementById(ch + "CitySku");
+  const keep = sel.value;
+  sel.innerHTML = '<option value="">All SKUs</option>' +
+    skus.map(s => `<option value="${s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}">${s.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</option>`).join("");
+  sel.value = skus.includes(keep) ? keep : "";
+}
+
+// Opening the tab: last 30 days up to yesterday (if no dates yet), then load
+function openCitySales(ch){
+  setStateDefaultDates(ch + "CityFrom", ch + "CityTo");
+  loadCitySales(ch);
+}
+
+async function loadCitySales(ch){
+  const range = readStateRange(ch + "CityFrom", ch + "CityTo");
+  if (!range) return;
+  if (range.start > range.end) { alert("From date must be before To date"); return; }
+  const tbody = document.querySelector(`#${ch}CityTable tbody`);
+  const tfoot = document.querySelector(`#${ch}CityTable tfoot`);
+  if (!CITY_DATA[ch] || Date.now() - CITY_DATA[ch].at >= CITY_CACHE_MS) {
+    tbody.innerHTML = '<tr><td colspan="8">Loading...</td></tr>';
+    tfoot.innerHTML = "";
+    document.getElementById(ch + "CityNote").innerText = "";
+  }
+  try {
+    const data = await getCityData(ch);
+    fillCitySkuOptions(ch, data.skus);
+    renderCitySales(ch);
+  } catch (err) {
+    console.error("City-wise sales error (" + ch + "):", err);
+    tbody.innerHTML = '<tr><td colspan="8" style="color:#d00;">Error fetching data. Check console.</td></tr>';
+    tfoot.innerHTML = "";
+  }
+}
+
+function renderCitySales(ch){
+  const data = CITY_DATA[ch];
+  if (!data) return loadCitySales(ch);
+  const range = readStateRange(ch + "CityFrom", ch + "CityTo");
+  if (!range) return;
+  const from = cityDayNum(range.start), to = cityDayNum(range.end);
+  const sku = document.getElementById(ch + "CitySku").value;
+  const tbody = document.querySelector(`#${ch}CityTable tbody`);
+  const tfoot = document.querySelector(`#${ch}CityTable tfoot`);
+
+  // city|state -> { city, state, orders:Set, units, rev }
+  const map = new Map();
+  const allOrders = new Set();
+  const totalSeen = new Set();   // Shopify: order total counted once per order
+  let tUnits = 0, tRev = 0;
+  data.lines.forEach(l => {
+    if (l.day < from || l.day > to) return;
+    if (sku && l.sku !== sku) return;
+    const city = l.city || "Not given";
+    const id = city + "|" + l.state;
+    let c = map.get(id);
+    if (!c) { c = { city, state: l.state, orders: new Set(), units: 0, rev: 0 }; map.set(id, c); }
+    c.orders.add(l.order);
+    allOrders.add(l.order);
+    c.units += l.qty; tUnits += l.qty;
+    let r;
+    if (!sku && l.total !== null) {          // Shopify, all SKUs: order total once per order
+      if (totalSeen.has(l.order)) r = 0; else { totalSeen.add(l.order); r = l.total; }
+    } else r = l.rev;
+    c.rev += r; tRev += r;
+  });
+
+  const rows = [...map.values()].sort((a, b) =>
+    (a.city === "Not given") - (b.city === "Not given") || b.orders.size - a.orders.size || b.units - a.units || b.rev - a.rev);
+  const totOrders = allOrders.size;
+
+  const fmt = d => d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  document.getElementById(ch + "CityHeading").innerText =
+    `${sku || "All SKUs"} · ${fmt(range.start)} – ${fmt(range.end)} · ${rows.length} cit${rows.length === 1 ? "y" : "ies"}`;
+
+  const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  tbody.innerHTML = rows.map((c, i) => `<tr>
+      <td>${i + 1}</td>
+      <td class="city-name">${esc(c.city)}</td>
+      <td class="city-state">${esc(c.state || "–")}</td>
+      <td>${fmtINR(c.orders.size)}</td>
+      <td>${statePct(c.orders.size, totOrders)}</td>
+      <td>${fmtINR(c.units)}</td>
+      <td>${fmtINR(c.rev)}</td>
+      <td>${c.orders.size ? fmtINR(c.rev / c.orders.size) : "–"}</td>
+    </tr>`).join("") ||
+    `<tr><td colspan="8">No ${sku ? esc(sku) + " " : ""}sales in this range</td></tr>`;
+
+  tfoot.innerHTML = rows.length ? `<tr>
+      <td></td>
+      <td class="city-name"><b>Total</b></td>
+      <td></td>
+      <td>${fmtINR(totOrders)}</td>
+      <td>100%</td>
+      <td>${fmtINR(tUnits)}</td>
+      <td>${fmtINR(tRev)}</td>
+      <td>${totOrders ? fmtINR(tRev / totOrders) : "–"}</td>
+    </tr>` : "";
+
+  const notes = [];
+  if (ch === "amazon") {
+    notes.push("By purchase date and ship city. Revenue is item price" + (sku ? " for this SKU." : "."));
+  } else {
+    notes.push("By order date. City from the Shiprocket address (billing city if the order is not in Shiprocket).");
+    notes.push(sku ? "Revenue is units × price for this SKU." : "Revenue is the order total (after discounts, with shipping).");
+  }
+  if (sku) notes.push("Orders = orders that include this SKU.");
+  document.getElementById(ch + "CityNote").innerText = notes.join("\n");
 }
 </script>
 
